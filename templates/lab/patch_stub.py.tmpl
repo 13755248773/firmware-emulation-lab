@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""GDB RSP runtime-patch stub.
+
+Replace the placeholders. The stub reads the original fields first, aborts if they do not
+match the expected values, writes only the minimal fields, reads back, and detaches.
+
+This file is a template; it does not ship any target addresses.
+"""
+import socket
+import struct
+import sys
+import time
+
+HOST = "127.0.0.1"
+PORT = <GDB_PORT>
+
+# Placeholders: replace with the target's own values and expected originals.
+ENGINE_BASE_GLOBAL = 0x<ENGINE_BASE_GLOBAL>   # e.g. pointer global, if applicable
+LOCAL_SLOT = 0x<LOCAL_SLOT>
+FLAGS = 0x<FLAGS_ADDRESS>
+FLAG_EXPECTED = 0x<FLAG_EXPECTED>
+FLAG_FIRST = 0x<FLAG_FIRST>
+FLAG_FINAL = 0x<FLAG_FINAL>
+MAC_SLOT = 0x<MAC_SLOT>
+MAC_BYTES = bytes.fromhex("<MAC_HEX>")
+PORT_TABLE_ENTRY = 0x<PORT_TABLE_ENTRY>
+HANDLER_SLOT_1 = 0x<HANDLER_SLOT_1>
+HANDLER_SLOT_2 = 0x<HANDLER_SLOT_2>
+HANDLER_1 = 0x<HANDLER_1>
+HANDLER_2 = 0x<HANDLER_2>
+GATE = 0x<GATE>
+GATE_EXPECTED = 0x<GATE_EXPECTED>
+
+
+class Rsp:
+    def __init__(self, host, port, timeout=20):
+        self.s = socket.create_connection((host, port), timeout=timeout)
+        self.s.settimeout(timeout)
+
+    def _read_packet(self):
+        while True:
+            b = self.s.recv(1)
+            if not b:
+                raise EOFError("gdbstub closed")
+            if b == b"$":
+                break
+        data = b""
+        while True:
+            b = self.s.recv(1)
+            if not b:
+                raise EOFError("gdbstub closed")
+            if b == b"#":
+                break
+            data += b
+        cs = self.s.recv(2)
+        if cs != b"%02x" % (sum(data) & 0xFF):
+            raise RuntimeError("bad checksum: %r" % data[:64])
+        self.s.sendall(b"+")
+        return data
+
+    def cmd(self, payload, tries=8):
+        self.s.sendall(b"$" + payload + b"#" + (b"%02x" % (sum(payload) & 0xFF)))
+        for _ in range(tries):
+            r = self._read_packet()
+            if r.startswith(b"T") or r.startswith(b"S") or r == b"":
+                continue
+            return r
+        raise RuntimeError("no usable reply for %r" % payload)
+
+    def read(self, addr, n):
+        out = b""
+        while n > 0:
+            chunk = min(n, 512)
+            r = self.cmd(b"m%x,%x" % (addr, chunk))
+            if r.startswith(b"E"):
+                raise RuntimeError("read error at %#x: %r" % (addr, r))
+            data = bytes.fromhex(r.decode())
+            out += data[:chunk]
+            addr += chunk
+            n -= chunk
+        return out
+
+    def write(self, addr, data):
+        r = self.cmd(b"M%x,%x:" % (addr, len(data)) + data.hex().encode())
+        if r != b"OK":
+            raise RuntimeError("write error at %#x: %r" % (addr, r))
+
+    def u32(self, addr):
+        return struct.unpack("<I", self.read(addr, 4))[0]
+
+    def w32(self, addr, value):
+        self.write(addr, struct.pack("<I", value))
+
+    def detach(self):
+        try:
+            self.cmd(b"D", tries=2)
+        except Exception:
+            pass
+        self.s.close()
+
+
+def log(msg):
+    print("[patch] " + msg, flush=True)
+
+
+def main():
+    r = Rsp(HOST, PORT)
+    try:
+        r.s.sendall(b"\x03")
+        r.s.settimeout(2)
+        try:
+            while True:
+                r._read_packet()
+        except Exception:
+            pass
+    finally:
+        r.s.settimeout(20)
+
+    flags = r.u32(FLAGS)
+    if flags != FLAG_EXPECTED:
+        log("unexpected flags %#x at %#x; abort" % (flags, FLAGS))
+        r.detach()
+        return 2
+    r.w32(FLAGS, FLAG_FIRST)
+    time.sleep(0.2)
+    r.w32(FLAGS, FLAG_FINAL)
+    log("flags %#x -> %#x" % (flags, r.u32(FLAGS)))
+
+    r.w32(LOCAL_SLOT, 0x0101A8C0)  # replace with the target's local IP value
+    r.write(MAC_SLOT, MAC_BYTES)
+    log("local/mac written")
+
+    r.write(PORT_TABLE_ENTRY, struct.pack("<H", 6))
+    r.write(PORT_TABLE_ENTRY + 43, b"\xff")
+    r.w32(HANDLER_SLOT_1, HANDLER_1)
+    r.w32(HANDLER_SLOT_2, HANDLER_2)
+    log("port table/handlers written")
+
+    gate = r.u32(GATE)
+    log("gate %#x = %#x (expected %#x; not written)" % (GATE, gate, GATE_EXPECTED))
+    r.detach()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

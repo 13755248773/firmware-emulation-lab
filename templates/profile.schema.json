@@ -1,0 +1,121 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://example.invalid/embedded-firmware-lab/profile.schema.json",
+  "title": "Embedded Firmware Lab target profile",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "schema_version", "target", "artifacts", "extraction",
+    "emulation", "poc", "data_plane", "evidence"
+  ],
+  "properties": {
+    "schema_version": {"type": "string"},
+    "target": {
+      "type": "object",
+      "required": ["name", "vendor", "model", "firmware_version", "authorization_ref"],
+      "properties": {
+        "name": {"type": "string"},
+        "vendor": {"type": "string"},
+        "model": {"type": "string"},
+        "firmware_version": {"type": "string"},
+        "authorization_ref": {"type": "string"}
+      }
+    },
+    "artifacts": {
+      "type": "object",
+      "required": [
+        "firmware_file", "firmware_sha256", "rootfs_dir", "native_binary",
+        "native_binary_sha256", "arch", "elf_class", "load_addr"
+      ],
+      "properties": {
+        "firmware_file": {"type": "string"},
+        "firmware_sha256": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$"},
+        "rootfs_dir": {"type": "string"},
+        "native_binary": {"type": "string"},
+        "native_binary_sha256": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$"},
+        "arch": {"type": "string"},
+        "elf_class": {"type": "string"},
+        "load_addr": {"type": "string", "pattern": "^0x[0-9a-fA-F]+$"}
+      }
+    },
+    "extraction": {
+      "type": "object",
+      "required": ["container", "tool", "command"],
+      "properties": {
+        "container": {"type": "string"},
+        "tool": {"type": "string"},
+        "tool_sha256": {"type": "string"},
+        "command": {"type": "string"}
+      }
+    },
+    "emulation": {
+      "type": "object",
+      "required": [
+        "mode", "qemu_path", "machine", "cpu", "memory_mb",
+        "serial", "gdb", "monitor", "guest_ip", "bridge"
+      ],
+      "properties": {
+        "mode": {"enum": ["vendor-qemu", "direct-kernel", "user-mode"]},
+        "qemu_path": {"type": "string"},
+        "machine": {"type": "string"},
+        "cpu": {"type": "string"},
+        "memory_mb": {"type": "integer", "minimum": 1},
+        "dtb": {"type": "string"},
+        "serial": {"type": "string"},
+        "gdb": {"type": "string"},
+        "monitor": {"type": "string"},
+        "guest_ip": {"type": "string"},
+        "bridge": {"type": "string"}
+      }
+    },
+    "poc": {
+      "type": "object",
+      "required": [
+        "sink_function", "return_site", "padding_unit", "padding_count",
+        "shellcode_mode", "payload_limit", "marker", "rebound", "listener"
+      ],
+      "properties": {
+        "sink_function": {"type": "string", "pattern": "^0x[0-9a-fA-F]+$"},
+        "return_site": {"type": "string", "pattern": "^0x[0-9a-fA-F]+$"},
+        "padding_unit": {"type": "string"},
+        "padding_count": {"type": "integer", "minimum": 0},
+        "shellcode_mode": {"enum": ["pc-relative", "register-relative"]},
+        "payload_limit": {"type": "integer", "minimum": 1},
+        "marker": {"type": "string"},
+        "rebound": {"type": "string"},
+        "listener": {"type": "string"}
+      }
+    },
+    "data_plane": {
+      "type": "object",
+      "required": ["patches", "checksum_fix"],
+      "properties": {
+        "patches": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["offset", "purpose"],
+            "properties": {
+              "offset": {"type": "string"},
+              "virtual_address": {"type": "string"},
+              "before": {"type": "string"},
+              "after": {"type": "string"},
+              "purpose": {"type": "string"},
+              "in_vulnerability_path": {"type": "boolean"}
+            }
+          }
+        },
+        "checksum_fix": {"type": "boolean"}
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "required": ["guest", "harness", "fidelity_notes"],
+      "properties": {
+        "guest": {"type": "string"},
+        "harness": {"type": "string"},
+        "fidelity_notes": {"type": "string"}
+      }
+    }
+  }
+}

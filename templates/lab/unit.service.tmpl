@@ -1,0 +1,14 @@
+[Unit]
+Description=Embedded firmware lab: <TARGET>
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=<RUN_DIR>/start.sh
+ExecStop=<RUN_DIR>/stop.sh
+RemainAfterExit=yes
+TimeoutStartSec=<TIMEOUT_SEC>
+Restart=no
+
+[Install]
+WantedBy=multi-user.target

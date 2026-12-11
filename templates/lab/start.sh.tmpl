@@ -1,0 +1,61 @@
+#!/bin/sh
+# Start/wait/patch/ready template. Replace <...>; keep the vulnerability path untouched.
+set -eu
+
+TARGET=<TARGET_TAG>
+DIR=<RUN_DIR>
+LOG=<LOG_DIR>
+BRIDGE=<BRIDGE_NAME>
+BANNER_REGEX=<BANNER_REGEX>           # e.g. "Firmware Version : <version>"
+SERVICE_URL=<SERVICE_URL>             # e.g. http://<guest-ip>/<path>
+WARMUP_SECONDS=<WARMUP_SECONDS>       # e.g. 60
+PATCH_SCRIPT="$DIR/patch_<target>.py"
+CHECKSUM_IN=<LAN_TAP>
+CHECKSUM_OUT=<VETH_PEER>
+LISTENER_IP=<LISTENER_IP>             # for the rebound command, if used
+
+mkdir -p "$LOG"
+# stop old guest and clean per-target resources
+[ -f /run/$TARGET.pid ] && kill "$(cat /run/$TARGET.pid)" 2>/dev/null || true
+pkill -f "$DIR/.*/usr/bin/[q]emu-system-" 2>/dev/null || true
+sleep 1
+ip link delete "$BRIDGE" 2>/dev/null || true
+
+"$DIR/network.sh"
+"$DIR/run_inner.sh"
+
+# poll for the banner; do not use a fixed boot sleep
+ok=0
+for i in $(seq 1 300); do
+    sleep 2
+    if grep -aqE "$BANNER_REGEX" "$LOG/console.log" 2>/dev/null; then ok=1; break; fi
+done
+[ "$ok" = 1 ] || { echo BOOT_TIMEOUT > "$LOG/status.txt"; exit 1; }
+
+# wait for the service/data plane, then apply the minimal runtime patch
+sleep "$WARMUP_SECONDS"
+python3 "$PATCH_SCRIPT" >> "$LOG/patch.log" 2>&1 || { echo PATCH_FAILED > "$LOG/status.txt"; exit 1; }
+
+# optional checksum fix for guests with invalid offload checksums
+if <ENABLE_CHECKSUM_FIX>; then
+    nohup python3 "$DIR/checksum_fix.py" --in-iface "$CHECKSUM_IN" --out-iface "$CHECKSUM_OUT" \
+        >> "$LOG/checksum.log" 2>&1 &
+    echo "$!" > /run/$TARGET-checksum.pid
+fi
+
+# first 200 can precede full task warm-up; require a second success
+for i in $(seq 1 90); do
+    code=$(curl -m5 -s -o /dev/null -w "%{http_code}" "$SERVICE_URL" || true)
+    if [ "$code" = 200 ]; then
+        sleep "$WARMUP_SECONDS"
+        code2=$(curl -m5 -s -o /dev/null -w "%{http_code}" "$SERVICE_URL" || true)
+        if [ "$code2" = 200 ]; then
+            echo READY > "$LOG/status.txt"
+            echo "READY: $SERVICE_URL"
+            exit 0
+        fi
+    fi
+    sleep 2
+done
+echo SERVICE_FAIL > "$LOG/status.txt"
+exit 1

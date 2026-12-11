@@ -1,0 +1,68 @@
+{
+  "schema_version": "1.0",
+  "target": {
+    "name": "<target-name>",
+    "vendor": "<vendor>",
+    "model": "<model>",
+    "firmware_version": "<version>",
+    "authorization_ref": "<ticket/contract/lab-id>"
+  },
+  "artifacts": {
+    "firmware_file": "<path/to/firmware.bin>",
+    "firmware_sha256": "<64-hex>",
+    "rootfs_dir": "<path/to/rootfs>",
+    "native_binary": "<rootfs/usr/sbin/native-binary>",
+    "native_binary_sha256": "<64-hex>",
+    "arch": "<aarch64|arm|mips|mipsel|x86_64|i386|riscv64>",
+    "elf_class": "<ELF32|ELF64|PE32|PE32+|Mach-O>",
+    "load_addr": "0x<load-address>"
+  },
+  "extraction": {
+    "container": "<vendor-container|squashfs|cpio|ubi|gzip|...>",
+    "tool": "<vendor-unpacker|unblob|binwalk|unsquashfs|...>",
+    "tool_sha256": "<64-hex or empty>",
+    "command": "<exact command line>"
+  },
+  "emulation": {
+    "mode": "vendor-qemu",
+    "qemu_path": "<rootfs/usr/bin/qemu-system-*>",
+    "machine": "<virt|...>",
+    "cpu": "<cortex-a57|...>",
+    "memory_mb": 672,
+    "dtb": "<path-or-argument>",
+    "serial": "tcp:127.0.0.1:<serial-port>",
+    "gdb": "tcp:127.0.0.1:<gdb-port>",
+    "monitor": "tcp:127.0.0.1:<monitor-port>",
+    "guest_ip": "<guest-ip>",
+    "bridge": "br-<target>"
+  },
+  "poc": {
+    "sink_function": "0x<sink>",
+    "return_site": "0x<return>",
+    "padding_unit": "<separator-or-parameter-shape>",
+    "padding_count": 0,
+    "shellcode_mode": "pc-relative",
+    "payload_limit": 63,
+    "marker": "<allowed-command> ;echo MARK >/tmp/m;#",
+    "rebound": "<allowed-command> ;bash -c '...';#",
+    "listener": "<listener-ip>:<listener-port>"
+  },
+  "data_plane": {
+    "patches": [
+      {
+        "offset": "0x<offset>",
+        "virtual_address": "0x<va>",
+        "before": "<hex>",
+        "after": "<hex>",
+        "purpose": "<boot-gate|watchdog|delivery-flags|port-table|handler>",
+        "in_vulnerability_path": false
+      }
+    ],
+    "checksum_fix": false
+  },
+  "evidence": {
+    "guest": "<serial/console/breakpoint evidence to collect>",
+    "harness": "<listener/chroot evidence to collect>",
+    "fidelity_notes": "<native vs harness; what this lab cannot prove>"
+  }
+}

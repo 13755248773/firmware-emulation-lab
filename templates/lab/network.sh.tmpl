@@ -1,0 +1,33 @@
+#!/bin/sh
+# Layer-1 network template. Replace <...> and keep names per target.
+set -eu
+
+BRIDGE=<BRIDGE_NAME>                 # e.g. br-<target>
+VM_LAB_IP=<VM_LAB_IP>               # e.g. 192.0.2.2/24
+TARGET=<TARGET_TAG>                 # e.g. <target>
+LAN_TAP=<LAN_TAP>                   # e.g. qemu-<target>-lan
+VETH_PEER=<VETH_PEER>               # e.g. pko<target>peer
+VETH_PORT=<VETH_PORT>               # e.g. pko<target>port
+
+# tear down old resources for this target only
+ip link delete "$LAN_TAP" 2>/dev/null || true
+ip link delete "$BRIDGE" 2>/dev/null || true
+ip link delete "$VETH_PEER" 2>/dev/null || true
+ip link delete "$VETH_PORT" 2>/dev/null || true
+
+ip link add "$BRIDGE" type bridge
+ip addr add "$VM_LAB_IP" dev "$BRIDGE"
+ip link set "$BRIDGE" up
+
+ip tuntap add dev "$LAN_TAP" mode tap
+ip link set "$LAN_TAP" up
+ip link set "$LAN_TAP" master "$BRIDGE"
+
+# optional checksum re-injection veth; both ends on the bridge
+ip link add "$VETH_PEER" type veth peer name "$VETH_PORT"
+ip link set "$VETH_PORT" master "$BRIDGE"
+ip link set "$VETH_PEER" up
+ip link set "$VETH_PORT" up
+
+sysctl -qw net.ipv4.conf.all.rp_filter=0 || true
+echo "[network] $BRIDGE $VM_LAB_IP; taps $LAN_TAP; veth $VETH_PEER/$VETH_PORT"

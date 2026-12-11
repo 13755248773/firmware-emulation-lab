@@ -1,0 +1,41 @@
+#!/bin/sh
+# Layer-2 inner runtime template. Replace <...>; keep one guest per namespace.
+set -eu
+
+DIR=<RUN_DIR>                         # e.g. /opt/<target>
+LOG=<LOG_DIR>                         # e.g. /var/log/<target>
+QEMU="$DIR/<ROOTFS>/usr/bin/qemu-system-<ARCH>"
+KERNEL="$DIR/<NATIVE_IMAGE>"
+DTB=<DTB_ARGUMENT>                    # path or loader-specific argument
+GDB_PORT=<GDB_PORT>
+SERIAL_PORT=<SERIAL_PORT>
+MONITOR_PORT=<MONITOR_PORT>
+SERIAL_FIFO="$DIR/<ROOTFS>/firmware/serial0"
+
+mkdir -p "$LOG" "$(dirname "$SERIAL_FIFO")"
+[ -p "$SERIAL_FIFO" ] || mkfifo "$SERIAL_FIFO"
+
+# clear per-run shared memory if the vendor runtime uses it
+rm -f /dev/shm/<SHM_NAME> 2>/dev/null || true
+
+"$DIR/<ROOTFS>/lib64/ld-linux-<ARCH>.so.1" \
+  --library-path "$DIR/<ROOTFS>/lib64:$DIR/<ROOTFS>/lib:$DIR/<ROOTFS>/usr/lib" \
+  "$QEMU" \
+  -M <MACHINE> -cpu <CPU> -m <MEMORY_MB> -icount shift=auto \
+  -kernel "$KERNEL" -dtb "$DTB" \
+  -L "$DIR/<ROOTFS>/usr/share/qemu" -display none \
+  -gdb tcp::"$GDB_PORT" \
+  -chardev socket,id=ser0,port="$SERIAL_PORT",host=127.0.0.1,server=on,wait=off,logfile="$LOG/console.log",logappend=off \
+  -serial chardev:ser0 \
+  -device virtio-net-pci,netdev=lan,mac=<GUEST_MAC> \
+  -netdev tap,id=lan,ifname=<LAN_TAP>,script=no,downscript=no \
+  -chardev pipe,id=ch0,path="$SERIAL_FIFO" \
+  -device virtio-serial-pci -device virtserialport,chardev=ch0,name=serial0 \
+  -monitor telnet:127.0.0.1:"$MONITOR_PORT",server,nowait \
+  -device loader,file="$DIR/fw/<PARAM_1>",addr=<PARAM_ADDR_1> \
+  -device loader,file="$DIR/fw/<PARAM_2>",addr=<PARAM_ADDR_2> \
+  -device ivshmem-plain,memdev=hostmem \
+  -object memory-backend-file,size=<SHM_BYTES>,share=on,mem-path=/dev/shm/<SHM_NAME>,id=hostmem \
+  -pidfile /run/<TARGET>.pid >>"$LOG/qemu.out" 2>&1 &
+echo "$!" > /run/<TARGET>.pid
+echo "[run_inner] pid $(cat /run/<TARGET>.pid), console $LOG/console.log"
